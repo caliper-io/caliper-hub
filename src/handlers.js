@@ -264,7 +264,7 @@ export async function handleWebHeaders(params) {
   });
 }
 
-// 5. Web Page to Markdown
+// 5. Web Page to Markdown (with SHA-256 content hash)
 export async function handleWebMarkdown(params) {
   const target = normalizePublicUrl(params.get("url"));
   if (!target) return jsonResp({ error: "invalid_public_url" }, 400);
@@ -274,7 +274,9 @@ export async function handleWebMarkdown(params) {
   const meta = extractMeta(html);
   const markdown = htmlToMarkdown(html).slice(0, 24_000);
   const words = markdown ? markdown.split(/\s+/).length : 0;
-  return jsonResp({ url: resp.url, status: resp.status, meta, word_count: words, markdown });
+  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(markdown));
+  const contentSha256 = Array.from(new Uint8Array(hashBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+  return jsonResp({ url: resp.url, status: resp.status, meta, word_count: words, content_sha256: contentSha256, markdown });
 }
 
 // 6. Web SEO & Agent Readiness
@@ -895,5 +897,219 @@ export async function handleGeoIp(params) {
     type: d.type || null,
     cidrs: d.cidr0_cidrs || [],
     source: "rdap.arin.net",
+  });
+}
+
+// 26. Structured HTML Table Extractor
+export async function handleWebTables(params) {
+  const target = normalizePublicUrl(params.get("url"));
+  if (!target) return jsonResp({ error: "invalid_public_url" }, 400);
+  const resp = await fetchWithTimeout(target, { redirect: "follow" });
+  if (!resp.ok) return jsonResp({ error: "fetch_failed", status: resp.status }, 502);
+  const html = (await resp.text()).slice(0, 200_000);
+  const cleanCell = (s) =>
+    s
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+  const tables = [];
+  for (const tm of html.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)) {
+    const tHtml = tm[1];
+    const rows = [];
+    for (const rm of tHtml.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [...rm[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) => cleanCell(c[1]));
+      if (cells.length) rows.push(cells);
+    }
+    if (rows.length) {
+      const headers = rows[0];
+      const dataRows = rows.slice(1, 51);
+      tables.push({ headers, row_count: rows.length - 1, rows: dataRows });
+      if (tables.length >= 10) break;
+    }
+  }
+  return jsonResp({ url: resp.url, table_count: tables.length, tables });
+}
+
+// 27. Block-Cited Multi-Chain EVM Gas Percentiles (EIP-1559 eth_feeHistory)
+const EVM_RPCS = {
+  base: { chainId: 8453, rpc: "https://mainnet.base.org" },
+  ethereum: { chainId: 1, rpc: "https://ethereum-rpc.publicnode.com" },
+  arbitrum: { chainId: 42161, rpc: "https://arb1.arbitrum.io/rpc" },
+  optimism: { chainId: 10, rpc: "https://mainnet.optimism.io" },
+};
+
+async function rpcCall(rpcUrl, method, params) {
+  const r = await fetchJson(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return r.data?.result ?? null;
+}
+
+function weiHexToGwei(hexStr) {
+  if (!hexStr) return 0;
+  return Number((Number(BigInt(hexStr)) / 1e9).toFixed(6));
+}
+
+export async function handleEvmGas(params) {
+  const chainKey = (params.get("chain") || "base").trim().toLowerCase();
+  const cfg = EVM_RPCS[chainKey];
+  if (!cfg) return jsonResp({ error: "unsupported_chain", supported: Object.keys(EVM_RPCS) }, 400);
+  const [block, hist] = await Promise.all([
+    rpcCall(cfg.rpc, "eth_getBlockByNumber", ["latest", false]),
+    rpcCall(cfg.rpc, "eth_feeHistory", ["0x5", "latest", [10, 50, 90, 99]]),
+  ]);
+  if (!block || !hist) return jsonResp({ error: "rpc_upstream_error", chain: chainKey }, 502);
+  const latestBaseFeeHex = (hist.baseFeePerGas || [])[hist.baseFeePerGas.length - 1] || block.baseFeePerGas || "0x0";
+  const baseFeeGwei = weiHexToGwei(latestBaseFeeHex);
+  const rewards = (hist.reward || []).filter((r) => Array.isArray(r) && r.length === 4);
+  const medianIdx = (idx) => {
+    if (!rewards.length) return 0;
+    const vals = rewards.map((r) => weiHexToGwei(r[idx])).sort((a, b) => a - b);
+    return vals[Math.floor(vals.length / 2)];
+  };
+  return jsonResp({
+    chain: chainKey,
+    chain_id: cfg.chainId,
+    block_number: Number(BigInt(block.number)),
+    block_hash: block.hash,
+    block_timestamp: Number(BigInt(block.timestamp)),
+    base_fee_gwei: baseFeeGwei,
+    priority_fee_percentiles_gwei: {
+      p10: medianIdx(0),
+      p50: medianIdx(1),
+      p90: medianIdx(2),
+      p99: medianIdx(3),
+    },
+    gas_used_ratio: (hist.gasUsedRatio || []).map((x) => Number(Number(x).toFixed(4))),
+    source: cfg.rpc,
+  });
+}
+
+// 28. DexScreener Live Token/Pair Telemetry
+export async function handleDexToken(params) {
+  const address = (params.get("address") || "").trim();
+  if (!address || address.length < 20 || address.length > 80) return jsonResp({ error: "invalid_token_address" }, 400);
+  const r = await fetchJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`);
+  if (!r.data) return jsonResp({ error: "dexscreener_upstream_error", status: r.status }, 502);
+  const pairs = (r.data.pairs || [])
+    .sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))
+    .slice(0, 10)
+    .map((p) => ({
+      chain_id: p.chainId,
+      dex_id: p.dexId,
+      pair_address: p.pairAddress,
+      base_symbol: p.baseToken?.symbol,
+      quote_symbol: p.quoteToken?.symbol,
+      price_usd: p.priceUsd,
+      liquidity_usd: p.liquidity?.usd || 0,
+      volume_24h_usd: p.volume?.h24 || 0,
+      price_change_24h: p.priceChange?.h24 ?? null,
+      fdv: p.fdv ?? null,
+    }));
+  return jsonResp({ address, pair_count: pairs.length, pairs, source: "api.dexscreener.com" });
+}
+
+// 29. OpenChain 4-Byte Calldata Selector Decoder
+export async function handleEvmDecode(params) {
+  const raw = (params.get("selector") || params.get("data") || "").trim().toLowerCase();
+  const hex = raw.startsWith("0x") ? raw : `0x${raw}`;
+  if (!/^0x[0-9a-f]{8,}$/.test(hex)) return jsonResp({ error: "invalid_calldata_or_selector" }, 400);
+  const selector = hex.slice(0, 10);
+  const r = await fetchJson(`https://api.openchain.xyz/signature-database/v1/lookup?function=${selector}&filter=true`);
+  if (!r.data?.ok) return jsonResp({ error: "openchain_upstream_error" }, 502);
+  const matches = (r.data.result?.function?.[selector] || []).map((x) => ({ name: x.name, filtered: Boolean(x.filtered) }));
+  return jsonResp({
+    selector,
+    data_bytes: (hex.length - 2) / 2,
+    matches_count: matches.length,
+    matches,
+    source: "api.openchain.xyz",
+  });
+}
+
+// 30. x402 Pre-Payment Safety Preflight Validator
+export async function handleX402Preflight(params) {
+  const target = normalizePublicUrl(params.get("url"));
+  if (!target) return jsonResp({ error: "invalid_public_url" }, 400);
+  const resp = await fetchWithTimeout(target, { method: "GET", redirect: "follow" });
+  const prHeader = resp.headers.get("PAYMENT-REQUIRED") || resp.headers.get("payment-required");
+  let headerDoc = null;
+  if (prHeader) {
+    try {
+      headerDoc = JSON.parse(atob(prHeader.trim()));
+    } catch {
+      headerDoc = { parse_error: true };
+    }
+  }
+  let bodyDoc = null;
+  try {
+    bodyDoc = await resp.json();
+  } catch {
+    bodyDoc = null;
+  }
+  const effective = headerDoc && !headerDoc.parse_error ? headerDoc : bodyDoc;
+  const accepts = Array.isArray(effective?.accepts) ? effective.accepts : [];
+  const warnings = [];
+  if (resp.status !== 402) warnings.push(`expected_402_got_${resp.status}`);
+  if (!prHeader) warnings.push("missing_payment_required_header");
+  if (!bodyDoc || !Array.isArray(bodyDoc.accepts)) warnings.push("body_missing_accepts_array");
+  const normalizedAccepts = accepts.map((a) => {
+    const amt = String(a.amount || a.maxAmountRequired || "");
+    if (amt.includes(".")) warnings.push("decimal_amount_instead_of_atomic");
+    return {
+      scheme: a.scheme,
+      network: a.network,
+      asset: a.asset,
+      amount_atomic: amt,
+      payTo: a.payTo,
+      maxTimeoutSeconds: a.maxTimeoutSeconds,
+    };
+  });
+  return jsonResp({
+    url: target,
+    http_status: resp.status,
+    x402_valid: resp.status === 402 && normalizedAccepts.length > 0 && !warnings.includes("decimal_amount_instead_of_atomic"),
+    x402_version: effective?.x402Version || null,
+    accepts_count: normalizedAccepts.length,
+    accepts: normalizedAccepts,
+    warnings,
+  });
+}
+
+// 31. On-Chain Base Mainnet USDC Settlement Receipt Verifier
+const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+export async function handleX402Receipt(params) {
+  const txHash = (params.get("tx") || "").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) return jsonResp({ error: "invalid_tx_hash" }, 400);
+  const receipt = await rpcCall("https://mainnet.base.org", "eth_getTransactionReceipt", [txHash]);
+  if (!receipt) return jsonResp({ tx_hash: txHash, found: false, chain: "eip155:8453" }, 404);
+  const usdcTransfers = (receipt.logs || [])
+    .filter((l) => String(l.address || "").toLowerCase() === BASE_USDC && l.topics?.[0]?.toLowerCase() === TRANSFER_TOPIC && l.topics.length >= 3)
+    .map((l) => ({
+      from: "0x" + l.topics[1].slice(26),
+      to: "0x" + l.topics[2].slice(26),
+      amount_atomic: BigInt(l.data).toString(),
+      amount_usdc: (Number(BigInt(l.data)) / 1e6).toFixed(6),
+    }));
+  return jsonResp({
+    tx_hash: txHash,
+    chain: "eip155:8453",
+    found: true,
+    success: receipt.status === "0x1",
+    block_number: Number(BigInt(receipt.blockNumber)),
+    block_hash: receipt.blockHash,
+    usdc_transfer_count: usdcTransfers.length,
+    usdc_transfers: usdcTransfers,
+    source: "https://mainnet.base.org",
   });
 }
