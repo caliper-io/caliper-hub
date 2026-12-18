@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.caliper-io/caliper-hub",
+  "title": "Caliper Hub (25 x402 APIs on Base)",
+  "description": "25 pay-per-call DNS, web, compliance, SEC, DeFi, and OSV x402 tools ($0.001-$0.003 USDC on Base).",
+  "repository": {
+    "url": "https://github.com/caliper-io/caliper-hub",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "websiteUrl": "https://caliper-hub.caliper-io.workers.dev",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://caliper-hub.caliper-io.workers.dev/mcp"
+    }
+  ]
+}
