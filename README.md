@@ -1,0 +1,24 @@
+# caliper-hub
+
+25 pay-per-call data, verification, web, finance, security, and crypto endpoints over x402 v2 on Base Mainnet (`eip155:8453`, USDC, no API keys). Failed upstream or invalid-input requests are never settled.
+
+## Discovery
+
+- OpenAPI 3.1: `https://caliper-hub.caliper-io.workers.dev/openapi.json`
+- x402 Manifest: `https://caliper-hub.caliper-io.workers.dev/.well-known/x402.json`
+- Agent Card: `https://caliper-hub.caliper-io.workers.dev/.well-known/agent.json`
+- Remote MCP (Streamable HTTP): `https://caliper-hub.caliper-io.workers.dev/mcp`
+- LLM Guide: `https://caliper-hub.caliper-io.workers.dev/llms.txt`
+
+## Endpoint Groups ($0.001–$0.003 USDC)
+
+- **DNS & Network**: `/v1/dns/rdap`, `/v1/dns/records`, `/v1/dns/email-auth`, `/v1/geo/ip`
+- **Web & Agent Readiness**: `/v1/web/headers`, `/v1/web/markdown`, `/v1/web/seo`, `/v1/web/sitemap`, `/v1/web/links`, `/v1/web/tech`
+- **Compliance & Verification**: `/v1/verify/email-domain`, `/v1/verify/iban`, `/v1/verify/lei`, `/v1/verify/eu-vat`
+- **Finance & Gov**: `/v1/finance/fx`, `/v1/finance/sec/company`, `/v1/finance/sec/facts`, `/v1/gov/fda-recalls`
+- **Crypto & DeFi**: `/v1/crypto/defi/protocol`, `/v1/crypto/defi/yields`, `/v1/crypto/token/price`, `/v1/crypto/contract/verified`
+- **Security, News & Research**: `/v1/security/pkg`, `/v1/news/hackernews`, `/v1/science/arxiv`
+
+## License
+
+MIT. Public-domain and open upstream data provided as-is without warranty; not financial or legal advice.

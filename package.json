@@ -1,0 +1,12 @@
+{
+  "name": "@caliper-io/caliper-hub",
+  "version": "0.1.0",
+  "description": "25 pay-per-call data, verification, DNS, web, finance, and crypto x402 APIs on Base Mainnet.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/caliper-io/caliper-hub"
+  },
+  "keywords": ["x402", "mcp", "base", "usdc", "rdap", "vies", "gleif", "sec-edgar", "defillama", "osv"]
+}

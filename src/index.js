@@ -1,0 +1,605 @@
+/**
+ * caliper-hub: 25 pay-per-call Base Mainnet x402 APIs + Hosted Streamable HTTP MCP endpoint.
+ */
+
+import { enforceX402, NETWORK_ASSETS } from "./x402.js";
+import * as H from "./handlers.js";
+
+const ROUTES = [
+  {
+    path: "/v1/dns/rdap",
+    opId: "dnsRdap",
+    summary: "RDAP domain registration, registrar, expiry, nameservers, and DNSSEC status",
+    tags: ["DNS", "Domains"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [{ name: "domain", required: true, desc: "Public domain (e.g. example.com)", example: "example.com" }],
+    handler: H.handleDnsRdap,
+  },
+  {
+    path: "/v1/dns/records",
+    opId: "dnsRecords",
+    summary: "Public DNS-over-HTTPS record lookup (A, AAAA, MX, TXT, NS, CAA, CNAME, SOA)",
+    tags: ["DNS"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "domain", required: true, desc: "Public domain", example: "cloudflare.com" },
+      { name: "type", required: false, desc: "DNS record type", example: "TXT" },
+    ],
+    handler: H.handleDnsRecords,
+  },
+  {
+    path: "/v1/dns/email-auth",
+    opId: "dnsEmailAuth",
+    summary: "Domain email authentication audit (SPF, DMARC policy, MX, CAA, BIMI, score)",
+    tags: ["DNS", "Security", "Email"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "domain", required: true, desc: "Public domain", example: "stripe.com" }],
+    handler: H.handleDnsEmailAuth,
+  },
+  {
+    path: "/v1/web/headers",
+    opId: "webHeaders",
+    summary: "HTTP security headers audit (HSTS, CSP, XFO, Referrer-Policy, Permissions-Policy) and grade",
+    tags: ["Web", "Security"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "url", required: true, desc: "Public HTTPS URL", example: "https://example.com" }],
+    handler: H.handleWebHeaders,
+  },
+  {
+    path: "/v1/web/markdown",
+    opId: "webMarkdown",
+    summary: "Convert any public web page to clean agent-ready Markdown with metadata and word count",
+    tags: ["Web", "Scraping"],
+    amountAtomic: "3000",
+    priceUsd: "0.003000",
+    params: [{ name: "url", required: true, desc: "Public webpage URL", example: "https://example.com" }],
+    handler: H.handleWebMarkdown,
+  },
+  {
+    path: "/v1/web/seo",
+    opId: "webSeo",
+    summary: "SEO and metadata audit (title, description, headings, canonical, OpenGraph, JSON-LD)",
+    tags: ["Web", "SEO"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "url", required: true, desc: "Public webpage URL", example: "https://example.com" }],
+    handler: H.handleWebSeo,
+  },
+  {
+    path: "/v1/web/sitemap",
+    opId: "webSitemap",
+    summary: "Parse robots.txt AI crawler rules, llms.txt presence, and sitemap.xml URLs",
+    tags: ["Web", "SEO"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "domain", required: true, desc: "Public domain", example: "cloudflare.com" }],
+    handler: H.handleWebSitemap,
+  },
+  {
+    path: "/v1/web/links",
+    opId: "webLinks",
+    summary: "Extract and classify internal and external links from a public web page",
+    tags: ["Web", "SEO"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "url", required: true, desc: "Public webpage URL", example: "https://example.com" }],
+    handler: H.handleWebLinks,
+  },
+  {
+    path: "/v1/web/tech",
+    opId: "webTech",
+    summary: "Passive technology stack and CDN/framework detection from HTTP headers and HTML",
+    tags: ["Web", "Enrichment"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "url", required: true, desc: "Public webpage URL", example: "https://vercel.com" }],
+    handler: H.handleWebTech,
+  },
+  {
+    path: "/v1/verify/email-domain",
+    opId: "verifyEmailDomain",
+    summary: "DNS-only email deliverability pre-check (syntax, disposable, role, MX, SPF, DMARC)",
+    tags: ["Verification", "Email"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "email", required: false, desc: "Email address to check", example: "hello@stripe.com" },
+      { name: "domain", required: false, desc: "Or domain directly", example: "stripe.com" },
+    ],
+    handler: H.handleVerifyEmailDomain,
+  },
+  {
+    path: "/v1/verify/iban",
+    opId: "verifyIban",
+    summary: "ISO 13616 IBAN MOD-97 checksum, country length, and BBAN parser",
+    tags: ["Verification", "Compliance", "Finance"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [{ name: "iban", required: true, desc: "IBAN string", example: "DE89370400440532013000" }],
+    handler: H.handleVerifyIban,
+  },
+  {
+    path: "/v1/verify/lei",
+    opId: "verifyLei",
+    summary: "Official GLEIF Legal Entity Identifier lookup (legal name, jurisdiction, status, address)",
+    tags: ["Verification", "Compliance", "Finance"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "lei", required: true, desc: "20-character LEI code", example: "HWUPKR0MPOU8FGXBT394" }],
+    handler: H.handleVerifyLei,
+  },
+  {
+    path: "/v1/verify/eu-vat",
+    opId: "verifyEuVat",
+    summary: "Official European Commission VIES EU VAT number verification",
+    tags: ["Verification", "Compliance", "Tax"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "country", required: true, desc: "2-letter EU member state code", example: "IE" },
+      { name: "number", required: true, desc: "VAT number without country prefix", example: "6388047V" },
+    ],
+    handler: H.handleVerifyEuVat,
+  },
+  {
+    path: "/v1/finance/fx",
+    opId: "financeFx",
+    summary: "Official ECB reference foreign-exchange rates (latest or historical YYYY-MM-DD)",
+    tags: ["Finance", "FX"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "base", required: false, desc: "Base ISO currency", example: "USD" },
+      { name: "to", required: false, desc: "Comma-separated target currencies", example: "EUR,GBP,JPY" },
+      { name: "date", required: false, desc: "Optional YYYY-MM-DD historical date", example: "2026-01-15" },
+    ],
+    handler: H.handleFinanceFx,
+  },
+  {
+    path: "/v1/finance/sec/company",
+    opId: "secCompany",
+    summary: "SEC EDGAR public company profile and recent filings (10-K, 10-Q, 8-K, Form 4)",
+    tags: ["Finance", "SEC"],
+    amountAtomic: "3000",
+    priceUsd: "0.003000",
+    params: [
+      { name: "ticker", required: true, desc: "US stock ticker", example: "AAPL" },
+      { name: "form", required: false, desc: "Optional form filter", example: "8-K" },
+      { name: "limit", required: false, desc: "Max filings (1-30)", example: "10" },
+    ],
+    handler: H.handleSecCompany,
+  },
+  {
+    path: "/v1/finance/sec/facts",
+    opId: "secFacts",
+    summary: "5-year annual US-GAAP financial summary extracted from SEC XBRL",
+    tags: ["Finance", "SEC"],
+    amountAtomic: "3000",
+    priceUsd: "0.003000",
+    params: [{ name: "ticker", required: true, desc: "US stock ticker", example: "NVDA" }],
+    handler: H.handleSecFacts,
+  },
+  {
+    path: "/v1/crypto/defi/protocol",
+    opId: "defiProtocol",
+    summary: "DeFiLlama protocol TVL, per-chain breakdown, category, and audit count",
+    tags: ["Crypto", "DeFi"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [{ name: "slug", required: true, desc: "DeFiLlama protocol slug", example: "aave" }],
+    handler: H.handleDefiProtocol,
+  },
+  {
+    path: "/v1/crypto/defi/yields",
+    opId: "defiYields",
+    summary: "Top DeFiLlama yield pools filtered by chain, stablecoin flag, and minimum TVL",
+    tags: ["Crypto", "DeFi"],
+    amountAtomic: "3000",
+    priceUsd: "0.003000",
+    params: [
+      { name: "chain", required: false, desc: "Chain filter (e.g. Base, Ethereum)", example: "Base" },
+      { name: "stablecoin", required: false, desc: "Set true for stablecoin pools only", example: "true" },
+      { name: "limit", required: false, desc: "Max pools (1-40)", example: "10" },
+    ],
+    handler: H.handleDefiYields,
+  },
+  {
+    path: "/v1/crypto/token/price",
+    opId: "cryptoTokenPrice",
+    summary: "Real-time on-chain token price, symbol, decimals, and confidence via DeFiLlama",
+    tags: ["Crypto", "Prices"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "chain", required: false, desc: "Chain prefix (base, ethereum, arbitrum, solana)", example: "base" },
+      { name: "address", required: true, desc: "Token contract address", example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+    ],
+    handler: H.handleCryptoTokenPrice,
+  },
+  {
+    path: "/v1/crypto/contract/verified",
+    opId: "contractVerified",
+    summary: "Sourcify smart contract verification status and match metadata across EVM chains",
+    tags: ["Crypto", "Security"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "chainId", required: false, desc: "EVM chain ID (8453=Base, 1=Ethereum)", example: "8453" },
+      { name: "address", required: true, desc: "Contract address", example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+    ],
+    handler: H.handleContractVerified,
+  },
+  {
+    path: "/v1/security/pkg",
+    opId: "securityPkg",
+    summary: "Open-source package CVE (OSV), license, deprecation, and risk score (npm, PyPI, crates)",
+    tags: ["Security", "Dependencies"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "ecosystem", required: true, desc: "npm, pypi, or crates", example: "npm" },
+      { name: "name", required: true, desc: "Package name", example: "lodash" },
+      { name: "version", required: false, desc: "Optional package version", example: "4.17.21" },
+    ],
+    handler: H.handleSecurityPkg,
+  },
+  {
+    path: "/v1/news/hackernews",
+    opId: "newsHackerNews",
+    summary: "Structured Hacker News front-page stories or keyword search for AI agents",
+    tags: ["News", "Research"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "q", required: false, desc: "Optional search query", example: "x402" },
+      { name: "limit", required: false, desc: "Max stories (1-30)", example: "10" },
+    ],
+    handler: H.handleHackerNews,
+  },
+  {
+    path: "/v1/science/arxiv",
+    opId: "scienceArxiv",
+    summary: "Structured arXiv research paper search sorted by newest submission date",
+    tags: ["Science", "Research"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "q", required: true, desc: "Search query", example: "agentic commerce" },
+      { name: "limit", required: false, desc: "Max papers (1-25)", example: "10" },
+    ],
+    handler: H.handleArxiv,
+  },
+  {
+    path: "/v1/gov/fda-recalls",
+    opId: "govFdaRecalls",
+    summary: "Official US FDA food, drug, and medical device enforcement recalls",
+    tags: ["Compliance", "Government"],
+    amountAtomic: "2000",
+    priceUsd: "0.002000",
+    params: [
+      { name: "type", required: false, desc: "food, drug, or device", example: "food" },
+      { name: "q", required: false, desc: "Optional search term", example: "allergen" },
+      { name: "limit", required: false, desc: "Max recalls (1-25)", example: "10" },
+    ],
+    handler: H.handleFdaRecalls,
+  },
+  {
+    path: "/v1/geo/ip",
+    opId: "geoIp",
+    summary: "Public IPv4 network ownership, CIDR range, RIR handle, and country via ARIN RDAP",
+    tags: ["Network", "Security"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [{ name: "ip", required: true, desc: "Public IPv4 address", example: "1.1.1.1" }],
+    handler: H.handleGeoIp,
+  },
+];
+
+const ROUTE_MAP = new Map(ROUTES.map((r) => [r.path, r]));
+
+function buildOpenApi(origin, env) {
+  const network = env.X402_NETWORK || "eip155:8453";
+  const assetCfg = NETWORK_ASSETS[network];
+  const payTo = env.X402_PAY_TO;
+  const paths = {
+    "/health": {
+      get: {
+        operationId: "health",
+        security: [],
+        summary: "Service health and endpoint count",
+        responses: { "200": { description: "Healthy" } },
+      },
+    },
+  };
+  for (const r of ROUTES) {
+    paths[r.path] = {
+      get: {
+        operationId: r.opId,
+        summary: r.summary,
+        tags: r.tags,
+        "x-payment-info": {
+          price: { mode: "fixed", currency: "USD", amount: r.priceUsd },
+          protocols: [
+            {
+              x402: {
+                version: 2,
+                scheme: "exact",
+                networks: [
+                  {
+                    network,
+                    asset: assetCfg.asset,
+                    amount: r.amountAtomic,
+                    payTo,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        parameters: r.params.map((p) => ({
+          name: p.name,
+          in: "query",
+          required: p.required,
+          description: p.desc,
+          schema: { type: "string", example: p.example },
+        })),
+        responses: {
+          "200": {
+            description: "Structured JSON result",
+            content: {
+              "application/json": {
+                schema: { type: "object", additionalProperties: true },
+              },
+            },
+          },
+          "402": { description: "Payment Required (x402 v2 USDC on Base)" },
+        },
+      },
+    };
+  }
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "Caliper Hub x402 API",
+      version: "0.1.0",
+      description:
+        "25 pay-per-call data, verification, DNS, web, finance, compliance, security, and DeFi APIs for AI agents over x402 v2 (Base Mainnet USDC, $0.001-$0.003/call, no API keys). Failed calls are never settled.",
+      "x-guidance":
+        "Send GET to any /v1/* route with query parameters. Without payment headers, every paid route returns HTTP 402 with x402 v2 payment requirements in both the PAYMENT-REQUIRED header and JSON body. Sign EIP-3009 USDC authorization on Base (eip155:8453) and retry with PAYMENT-SIGNATURE.",
+      contact: { name: "caliper-io", email: "caliper.io@proton.me" },
+    },
+    servers: [{ url: origin }],
+    paths,
+  };
+}
+
+function buildManifest(origin, env) {
+  return {
+    version: 1,
+    x402Version: 2,
+    name: "Caliper Hub",
+    description: "25 pay-per-call x402 v2 APIs on Base Mainnet USDC ($0.001-$0.003/call). No API keys; failed lookups are not settled.",
+    network: env.X402_NETWORK || "eip155:8453",
+    payTo: env.X402_PAY_TO,
+    docs: {
+      openapi: `${origin}/openapi.json`,
+      llms: `${origin}/llms.txt`,
+      mcp: `${origin}/mcp`,
+      agent_card: `${origin}/.well-known/agent.json`,
+    },
+    endpoints: ROUTES.map((r) => ({
+      method: "GET",
+      url: `${origin}${r.path}`,
+      price_usdc: (Number(r.amountAtomic) / 1e6).toFixed(4).replace(/0+$/, ""),
+      tags: r.tags,
+      description: r.summary,
+    })),
+  };
+}
+
+function buildAgentCard(origin) {
+  return {
+    name: "Caliper Hub",
+    description: "Pay-per-call verification, DNS, web-to-Markdown, SEC EDGAR, DeFiLlama, OSV security, and compliance tools over x402 on Base.",
+    url: origin,
+    version: "0.1.0",
+    capabilities: { streaming: false, pushNotifications: false },
+    defaultInputModes: ["application/json"],
+    defaultOutputModes: ["application/json"],
+    skills: ROUTES.map((r) => ({
+      id: r.opId,
+      name: r.opId,
+      description: `${r.summary} ($${(Number(r.amountAtomic) / 1e6).toFixed(3)} USDC via x402 GET ${origin}${r.path})`,
+      tags: r.tags,
+    })),
+  };
+}
+
+async function handleMcp(request, origin, env) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return H.jsonResp({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  const { id = null, method, params = {} } = body || {};
+  if (method === "initialize") {
+    return H.jsonResp({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: {} },
+        serverInfo: { name: "caliper-hub", version: "0.1.0" },
+      },
+    });
+  }
+  if (method === "notifications/initialized") {
+    return new Response(null, { status: 202, headers: { "Access-Control-Allow-Origin": "*" } });
+  }
+  if (method === "tools/list") {
+    return H.jsonResp({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        tools: [
+          {
+            name: "list_x402_endpoints",
+            description: "List all 25 Caliper Hub x402 Base Mainnet endpoints with live USDC prices and parameters (free).",
+            inputSchema: { type: "object", properties: { tag: { type: "string", description: "Optional tag filter" } } },
+          },
+          ...ROUTES.map((r) => ({
+            name: r.opId,
+            description: `${r.summary} (x402 paid: $${(Number(r.amountAtomic) / 1e6).toFixed(3)} USDC on Base; returns x402 payment details unless PAYMENT-SIGNATURE header is supplied).`,
+            inputSchema: {
+              type: "object",
+              properties: Object.fromEntries(r.params.map((p) => [p.name, { type: "string", description: p.desc }])),
+              required: r.params.filter((p) => p.required).map((p) => p.name),
+            },
+          })),
+        ],
+      },
+    });
+  }
+  if (method === "tools/call") {
+    const toolName = params?.name;
+    const args = params?.arguments || {};
+    if (toolName === "list_x402_endpoints") {
+      const tag = String(args.tag || "").toLowerCase();
+      const items = ROUTES.filter((r) => !tag || r.tags.some((t) => t.toLowerCase().includes(tag))).map((r) => ({
+        tool: r.opId,
+        url: `${origin}${r.path}`,
+        price_usdc: r.priceUsd,
+        summary: r.summary,
+        params: r.params,
+      }));
+      return H.jsonResp({
+        jsonrpc: "2.0",
+        id,
+        result: { content: [{ type: "text", text: JSON.stringify({ network: env.X402_NETWORK, payTo: env.X402_PAY_TO, endpoints: items }, null, 2) }] },
+      });
+    }
+    const route = ROUTES.find((r) => r.opId === toolName);
+    if (!route) {
+      return H.jsonResp({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } }, 200);
+    }
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(args)) {
+      if (v !== undefined && v !== null && String(v) !== "") qs.set(k, String(v));
+    }
+    const targetUrl = `${origin}${route.path}${qs.toString() ? "?" + qs.toString() : ""}`;
+    const proxyHeaders = new Headers();
+    const sig = request.headers.get("PAYMENT-SIGNATURE") || request.headers.get("X-PAYMENT");
+    if (sig) proxyHeaders.set("PAYMENT-SIGNATURE", sig);
+    const subReq = new Request(targetUrl, { method: "GET", headers: proxyHeaders });
+    const res = await enforceX402(
+      subReq,
+      env,
+      { description: route.summary, amountAtomic: route.amountAtomic, serviceName: "Caliper Hub", tags: route.tags },
+      () => route.handler(qs)
+    );
+    const txt = await res.text();
+    return H.jsonResp({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        isError: res.status >= 400,
+        content: [{ type: "text", text: txt }],
+      },
+    });
+  }
+  return H.jsonResp({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }, 200);
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, X-PAYMENT, Content-Type, Accept",
+          "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+        },
+      });
+    }
+
+    const url = new URL(request.url);
+    const { pathname, origin } = url;
+
+    if (pathname === "/mcp" && request.method === "POST") {
+      return handleMcp(request, origin, env);
+    }
+    if (request.method !== "GET") {
+      return H.jsonResp({ error: "method_not_allowed" }, 405);
+    }
+
+    if (pathname === "/health") {
+      return H.jsonResp({ ok: true, service: "caliper-hub", network: env.X402_NETWORK || "eip155:8453", endpoints: ROUTES.length });
+    }
+    if (pathname === "/openapi.json") {
+      return H.jsonResp(buildOpenApi(origin, env));
+    }
+    if (pathname === "/" || pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json") {
+      return H.jsonResp(buildManifest(origin, env));
+    }
+    if (pathname === "/.well-known/agent.json") {
+      return H.jsonResp(buildAgentCard(origin));
+    }
+    if (pathname === "/.well-known/api-catalog") {
+      return H.jsonResp(
+        {
+          linkset: [
+            {
+              anchor: origin,
+              "service-desc": [{ href: `${origin}/openapi.json`, type: "application/openapi+json" }],
+              status: [{ href: `${origin}/health`, type: "application/json" }],
+            },
+          ],
+        },
+        200,
+        { "Content-Type": "application/linkset+json; charset=utf-8" }
+      );
+    }
+    if (pathname === "/llms.txt") {
+      const lines = [
+        "# Caliper Hub x402 API",
+        "",
+        `25 pay-per-call x402 v2 APIs on Base Mainnet (eip155:8453, USDC, $0.001-$0.003/call, no API keys).`,
+        `OpenAPI: ${origin}/openapi.json`,
+        `Remote MCP (Streamable HTTP): ${origin}/mcp`,
+        "",
+        "## Paid Endpoints",
+        ...ROUTES.map((r) => `- GET ${origin}${r.path} ($${r.priceUsd} USDC): ${r.summary}`),
+        "",
+        "Invalid inputs or upstream errors return 4xx/5xx without settling payment.",
+      ];
+      return new Response(lines.join("\n") + "\n", {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Access-Control-Allow-Origin": "*" },
+      });
+    }
+
+    const route = ROUTE_MAP.get(pathname);
+    if (route) {
+      return enforceX402(
+        request,
+        env,
+        {
+          description: route.summary,
+          amountAtomic: route.amountAtomic,
+          serviceName: "Caliper Hub",
+          tags: route.tags,
+        },
+        () => route.handler(url.searchParams)
+      );
+    }
+
+    return H.jsonResp({ error: "not_found", docs: `${origin}/openapi.json` }, 404);
+  },
+};
