@@ -643,6 +643,42 @@ export default {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f172a"/><path d="M16 44V20h32v6H22v18h-6zm14-10h18v10h-6v-4H30v-6z" fill="#38bdf8"/><circle cx="45" cy="41" r="4" fill="#22c55e"/></svg>`;
       return new Response(svg, { status: 200, headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" } });
     }
+    if (pathname === "/docs" && request.method === "GET") {
+      const rows = ROUTES.map(
+        (r) => `<tr><td><code>${r.path}</code></td><td>$${r.priceUsd}</td><td>${r.summary}</td></tr>`
+      ).join("");
+      const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Caliper Hub — Remote MCP &amp; x402 API</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:920px;margin:2rem auto;padding:0 1rem;color:#0f172a;line-height:1.5}code{background:#f1f5f9;padding:.15rem .35rem;border-radius:4px}table{width:100%;border-collapse:collapse;margin-top:1rem}th,td{border-bottom:1px solid #e2e8f0;padding:.5rem;text-align:left;font-size:.92rem}a{color:#0284c7}</style>
+</head>
+<body>
+<h1>Caliper Hub</h1>
+<p>Remote Streamable HTTP MCP server and x402 v2 pay-per-call API (${ROUTES.length} read-only tools across Base, Solana, Arbitrum, and Polygon USDC).</p>
+<p>
+  <a href="https://glama.ai/mcp/connectors/io.github.caliper-io/caliper-hub">
+    <img src="https://glama.ai/mcp/connectors/io.github.caliper-io/caliper-hub/badges/score.svg" alt="Caliper Hub MCP connector on Glama" />
+  </a>
+</p>
+<ul>
+  <li>Remote MCP endpoint: <code>${origin}/mcp</code></li>
+  <li>Glama Connector: <a href="https://glama.ai/mcp/connectors/io.github.caliper-io/caliper-hub">https://glama.ai/mcp/connectors/io.github.caliper-io/caliper-hub</a></li>
+  <li>OpenAPI spec: <a href="${origin}/openapi.json">${origin}/openapi.json</a></li>
+  <li>x402 manifest: <a href="${origin}/.well-known/x402.json">${origin}/.well-known/x402.json</a></li>
+  <li>Source repository: <a href="https://github.com/caliper-io/caliper-hub">https://github.com/caliper-io/caliper-hub</a></li>
+</ul>
+<h2>Endpoints</h2>
+<table><thead><tr><th>Path</th><th>USDC</th><th>Description</th></tr></thead><tbody>${rows}</tbody></table>
+</body>
+</html>`;
+      return new Response(html, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" },
+      });
+    }
     if (request.method !== "GET" && request.method !== "POST") {
       return H.jsonResp({ error: "method_not_allowed" }, 405);
     }
@@ -694,9 +730,11 @@ export default {
       const lines = [
         "# Caliper Hub x402 API",
         "",
-        `25 pay-per-call x402 v2 APIs on Base Mainnet (eip155:8453, USDC, $0.001-$0.003/call, no API keys).`,
+        `${ROUTES.length} pay-per-call x402 v2 APIs across Base, Solana, Arbitrum, and Polygon USDC ($0.001-$0.05/call, no API keys).`,
+        `Docs: ${origin}/docs`,
         `OpenAPI: ${origin}/openapi.json`,
         `Remote MCP (Streamable HTTP): ${origin}/mcp`,
+        `Glama Connector: https://glama.ai/mcp/connectors/io.github.caliper-io/caliper-hub`,
         "",
         "## Paid Endpoints",
         ...ROUTES.map((r) => `- GET ${origin}${r.path} ($${r.priceUsd} USDC): ${r.summary}`),
