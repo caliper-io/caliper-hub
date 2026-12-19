@@ -392,6 +392,22 @@ const ROUTES = [
     ],
     handler: H.handleEvmEncode,
   },
+  {
+    path: "/v1/weather/forecast",
+    opId: "weatherForecast",
+    summary: "Current weather and multi-day forecast by city, ZIP/postal code, or lat/lon coordinates",
+    tags: ["Weather", "Geo", "Data"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "city", required: false, desc: "City or place name (e.g. San Francisco)", example: "New York" },
+      { name: "zip", required: false, desc: "Postal or ZIP code (e.g. 10001)", example: "10001" },
+      { name: "lat", required: false, desc: "Latitude (-90..90)", example: "40.7128" },
+      { name: "lon", required: false, desc: "Longitude (-180..180)", example: "-74.0060" },
+      { name: "days", required: false, desc: "Forecast days (1-16, default 7)", example: "7" },
+    ],
+    handler: H.handleWeatherForecast,
+  },
 ];
 
 const ROUTE_MAP = new Map(ROUTES.map((r) => [r.path, r]));

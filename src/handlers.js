@@ -1252,3 +1252,67 @@ export async function handleEvmEncode(params) {
     return jsonResp({ error: String(err?.message || err) }, 400);
   }
 }
+
+export async function handleWeatherForecast(url) {
+  const city = (url.searchParams.get("city") || url.searchParams.get("q") || "").trim();
+  const zip = (url.searchParams.get("zip") || "").trim();
+  const latRaw = (url.searchParams.get("lat") || "").trim();
+  const lonRaw = (url.searchParams.get("lon") || "").trim();
+  const daysRaw = Number(url.searchParams.get("days") || "7");
+  const days = Number.isFinite(daysRaw) ? Math.min(16, Math.max(1, Math.trunc(daysRaw))) : 7;
+
+  let lat = latRaw !== "" ? Number(latRaw) : NaN;
+  let lon = lonRaw !== "" ? Number(lonRaw) : NaN;
+  let location = null;
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    const query = city || zip;
+    if (!query || query.length > 120) {
+      return jsonResp({ error: "missing_location", hint: "Pass city=San+Francisco, zip=10001, or lat=...&lon=..." }, 400);
+    }
+    const geo = await fetchJson(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`,
+    );
+    const hit = geo.data?.results?.[0];
+    if (!hit) {
+      return jsonResp({ error: "location_not_found", query }, 404);
+    }
+    lat = Number(hit.latitude);
+    lon = Number(hit.longitude);
+    location = {
+      name: hit.name,
+      admin1: hit.admin1 || null,
+      country: hit.country || null,
+      country_code: hit.country_code || null,
+      latitude: lat,
+      longitude: lon,
+      timezone: hit.timezone || null,
+    };
+  } else {
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return jsonResp({ error: "invalid_coordinates" }, 400);
+    }
+    location = { name: null, latitude: lat, longitude: lon };
+  }
+
+  const forecastUrl =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(String(lat))}` +
+    `&longitude=${encodeURIComponent(String(lon))}` +
+    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max` +
+    `&timezone=auto&forecast_days=${days}`;
+  const fc = await fetchJson(forecastUrl);
+  if (!fc.data) {
+    return jsonResp({ error: fc.error || "weather_upstream_failed" }, 502);
+  }
+  return jsonResp({
+    location: { ...location, timezone: fc.data.timezone || location.timezone || null },
+    units: {
+      current: fc.data.current_units || {},
+      daily: fc.data.daily_units || {},
+    },
+    current: fc.data.current || null,
+    daily: fc.data.daily || null,
+    source: "open-meteo",
+  });
+}
