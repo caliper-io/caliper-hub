@@ -2,7 +2,7 @@
  * caliper-hub: 25 pay-per-call Base Mainnet x402 APIs + Hosted Streamable HTTP MCP endpoint.
  */
 
-import { enforceX402, NETWORK_ASSETS } from "./x402.js";
+import { enforceX402, buildActiveAccepts } from "./x402.js";
 import * as H from "./handlers.js";
 
 const ROUTES = [
@@ -357,14 +357,46 @@ const ROUTES = [
     params: [{ name: "tx", required: true, desc: "Base Mainnet 0x transaction hash", example: "0x0000000000000000000000000000000000000000000000000000000000000000" }],
     handler: H.handleX402Receipt,
   },
+  {
+    path: "/v1/agent/site-audit",
+    opId: "agentSiteAudit",
+    summary: "Complete 6-in-1 website security headers, SEO, tech stack, SPF/DMARC email auth, RDAP, and robots/llms.txt audit report",
+    tags: ["Agent", "Security", "SEO", "Verification"],
+    amountAtomic: "50000",
+    priceUsd: "0.050000",
+    params: [{ name: "url", required: true, desc: "Public HTTPS URL to audit", example: "https://cloudflare.com" }],
+    handler: H.handleAgentSiteAudit,
+  },
+  {
+    path: "/v1/agent/company-dossier",
+    opId: "agentCompanyDossier",
+    summary: "Complete SEC EDGAR public company dossier combining entity metadata, latest 15 filings, and 5-year US-GAAP financials",
+    tags: ["Agent", "Finance", "SEC"],
+    amountAtomic: "50000",
+    priceUsd: "0.050000",
+    params: [{ name: "ticker", required: true, desc: "US stock ticker", example: "AAPL" }],
+    handler: H.handleAgentCompanyDossier,
+  },
+  {
+    path: "/v1/crypto/evm/encode",
+    opId: "evmEncode",
+    summary: "Deterministic EVM ABI calldata encoder for ERC-20/ERC-4626 presets and custom 4-byte selectors",
+    tags: ["Crypto", "EVM", "Tools"],
+    amountAtomic: "1000",
+    priceUsd: "0.001000",
+    params: [
+      { name: "fn", required: false, desc: "Preset signature (e.g. transfer(address,uint256), approve(address,uint256))", example: "transfer(address,uint256)" },
+      { name: "args", required: true, desc: "JSON array or comma-separated arguments", example: "0xFCA38fBeA44E3724457de7C6CdfD9C2314bd9d55,1000000" },
+      { name: "selector", required: false, desc: "Optional custom 4-byte 0x selector (with types)", example: "0xa9059cbb" },
+      { name: "types", required: false, desc: "Optional comma-separated static ABI types (address,uint256,bool,bytes32)", example: "address,uint256" },
+    ],
+    handler: H.handleEvmEncode,
+  },
 ];
 
 const ROUTE_MAP = new Map(ROUTES.map((r) => [r.path, r]));
 
 function buildOpenApi(origin, env) {
-  const network = env.X402_NETWORK || "eip155:8453";
-  const assetCfg = NETWORK_ASSETS[network];
-  const payTo = env.X402_PAY_TO;
   const paths = {
     "/health": {
       get: {
@@ -376,6 +408,12 @@ function buildOpenApi(origin, env) {
     },
   };
   for (const r of ROUTES) {
+    const networks = buildActiveAccepts(r.amountAtomic, env).map((a) => ({
+      network: a.network,
+      asset: a.asset,
+      amount: a.amount,
+      payTo: a.payTo,
+    }));
     paths[r.path] = {
       get: {
         operationId: r.opId,
@@ -388,14 +426,7 @@ function buildOpenApi(origin, env) {
               x402: {
                 version: 2,
                 scheme: "exact",
-                networks: [
-                  {
-                    network,
-                    asset: assetCfg.asset,
-                    amount: r.amountAtomic,
-                    payTo,
-                  },
-                ],
+                networks,
               },
             },
           ],
@@ -464,10 +495,20 @@ function buildManifest(origin, env) {
 function buildAgentCard(origin) {
   return {
     name: "Caliper Hub",
-    description: "Pay-per-call verification, DNS, web-to-Markdown, SEC EDGAR, DeFiLlama, OSV security, and compliance tools over x402 on Base.",
+    description: "Pay-per-call verification, DNS, web-to-Markdown, SEC EDGAR, DeFiLlama, OSV security, and compliance tools over x402 on Base and Solana.",
     url: origin,
-    version: "0.1.0",
-    capabilities: { streaming: false, pushNotifications: false },
+    version: "0.3.0",
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      extensions: [
+        {
+          uri: "https://github.com/google-a2a/a2a-x402/v0.1",
+          description: "x402 USDC payment support on Base, Solana, Arbitrum, and Polygon",
+          required: true,
+        },
+      ],
+    },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],
     skills: ROUTES.map((r) => ({
@@ -502,6 +543,7 @@ async function handleMcp(request, origin, env) {
     return new Response(null, { status: 202, headers: { "Access-Control-Allow-Origin": "*" } });
   }
   if (method === "tools/list") {
+    const roHints = { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: true };
     return H.jsonResp({
       jsonrpc: "2.0",
       id,
@@ -509,12 +551,14 @@ async function handleMcp(request, origin, env) {
         tools: [
           {
             name: "list_x402_endpoints",
-            description: "List all 25 Caliper Hub x402 Base Mainnet endpoints with live USDC prices and parameters (free).",
+            description: "List all 34 Caliper Hub x402 Base/Solana/Arbitrum/Polygon endpoints with live USDC prices and parameters (free).",
+            annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: false },
             inputSchema: { type: "object", properties: { tag: { type: "string", description: "Optional tag filter" } } },
           },
           ...ROUTES.map((r) => ({
             name: r.opId,
-            description: `${r.summary} (x402 paid: $${(Number(r.amountAtomic) / 1e6).toFixed(3)} USDC on Base; returns x402 payment details unless PAYMENT-SIGNATURE header is supplied).`,
+            description: `${r.summary} (x402 paid: $${(Number(r.amountAtomic) / 1e6).toFixed(3)} USDC on Base/Solana/Arbitrum/Polygon; returns x402 payment details unless PAYMENT-SIGNATURE header is supplied).`,
+            annotations: roHints,
             inputSchema: {
               type: "object",
               properties: Object.fromEntries(r.params.map((p) => [p.name, { type: "string", description: p.desc }])),
@@ -595,7 +639,11 @@ export default {
     if (pathname === "/mcp" && request.method === "POST") {
       return handleMcp(request, origin, env);
     }
-    if (request.method !== "GET") {
+    if (pathname === "/icon.svg" && request.method === "GET") {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f172a"/><path d="M16 44V20h32v6H22v18h-6zm14-10h18v10h-6v-4H30v-6z" fill="#38bdf8"/><circle cx="45" cy="41" r="4" fill="#22c55e"/></svg>`;
+      return new Response(svg, { status: 200, headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*" } });
+    }
+    if (request.method !== "GET" && request.method !== "POST") {
       return H.jsonResp({ error: "method_not_allowed" }, 405);
     }
 
@@ -608,8 +656,24 @@ export default {
     if (pathname === "/" || pathname === "/.well-known/x402" || pathname === "/.well-known/x402.json") {
       return H.jsonResp(buildManifest(origin, env));
     }
-    if (pathname === "/.well-known/agent.json") {
+    if (pathname === "/.well-known/agent.json" || pathname === "/.well-known/agent-card.json") {
       return H.jsonResp(buildAgentCard(origin));
+    }
+    if (pathname === "/v1/agent/site-audit/sample") {
+      return H.jsonResp({
+        sample: true,
+        paid_route: `${origin}/v1/agent/site-audit?url=https://cloudflare.com`,
+        price_usdc: "0.05",
+        target_url: "https://cloudflare.com/",
+        domain: "cloudflare.com",
+        overall_score: 98,
+        http_security: { status: 200, grade: "A", score: 100 },
+        seo: { meta: { title: "Connect, protect, and build everywhere | Cloudflare" }, issues: [] },
+        tech_stack: { detected: [{ name: "Cloudflare", category: "CDN/Edge" }] },
+        email_auth: { email_security_score: 95, dmarc_policy: "reject" },
+        agent_readiness: { robots_txt_present: true, llms_txt_present: true },
+        rdap: { registrar: "Cloudflare, Inc.", dnssec_signed: true },
+      });
     }
     if (pathname === "/.well-known/api-catalog") {
       return H.jsonResp(
@@ -647,6 +711,22 @@ export default {
 
     const route = ROUTE_MAP.get(pathname);
     if (route) {
+      let mergedParams = url.searchParams;
+      if (request.method === "POST") {
+        mergedParams = new URLSearchParams(url.searchParams);
+        try {
+          const jsonBody = await request.clone().json();
+          if (jsonBody && typeof jsonBody === "object") {
+            for (const [k, v] of Object.entries(jsonBody)) {
+              if (v !== undefined && v !== null) {
+                mergedParams.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+              }
+            }
+          }
+        } catch {
+          // Ignore non-JSON body on unpaid 402 probe
+        }
+      }
       return enforceX402(
         request,
         env,
@@ -656,7 +736,7 @@ export default {
           serviceName: "Caliper Hub",
           tags: route.tags,
         },
-        () => route.handler(url.searchParams)
+        () => route.handler(mergedParams)
       );
     }
 

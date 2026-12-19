@@ -1113,3 +1113,142 @@ export async function handleX402Receipt(params) {
     source: "https://mainnet.base.org",
   });
 }
+
+// 32. Composite Whole-Job Agent: Complete Website Security, SEO, DNS, RDAP & AI-Readiness Audit ($0.05)
+export async function handleAgentSiteAudit(params) {
+  const targetUrl = normalizePublicUrl(params.get("url") || params.get("domain"));
+  if (!targetUrl) return jsonResp({ error: "invalid_public_url" }, 400);
+  const domain = new URL(targetUrl).hostname;
+  const pUrl = new URLSearchParams({ url: targetUrl });
+  const pDom = new URLSearchParams({ domain });
+
+  const [headersR, seoR, techR, emailR, sitemapR, rdapR] = await Promise.all([
+    handleWebHeaders(pUrl).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+    handleWebSeo(pUrl).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+    handleWebTech(pUrl).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+    handleDnsEmailAuth(pDom).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+    handleWebSitemap(pDom).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+    handleDnsRdap(pDom).then((r) => r.json()).catch((e) => ({ error: String(e) })),
+  ]);
+
+  const httpScore = Number(headersR?.score || 0);
+  const emailScore = Number(emailR?.email_security_score || 0);
+  const seoPenalty = Array.isArray(seoR?.issues) ? seoR.issues.length * 10 : 0;
+  const overallScore = Math.max(0, Math.min(100, Math.round(httpScore * 0.4 + emailScore * 0.35 + Math.max(0, 100 - seoPenalty) * 0.25)));
+
+  return jsonResp({
+    target_url: targetUrl,
+    domain,
+    audited_at_utc: new Date().toISOString(),
+    overall_score: overallScore,
+    http_security: headersR,
+    seo: seoR,
+    tech_stack: techR,
+    email_auth: emailR,
+    agent_readiness: sitemapR,
+    rdap: rdapR,
+    disclaimer: "Passive public DNS and HTTP snapshot provided as-is without warranty.",
+  });
+}
+
+// 33. Composite Whole-Job Agent: SEC EDGAR Company Financial Dossier ($0.05)
+export async function handleAgentCompanyDossier(params) {
+  const ticker = (params.get("ticker") || "").trim().toUpperCase();
+  if (!ticker || ticker.length > 10) return jsonResp({ error: "invalid_ticker" }, 400);
+  const p = new URLSearchParams({ ticker, limit: "15" });
+  const [compResp, factsResp] = await Promise.all([handleSecCompany(p), handleSecFacts(p)]);
+  if (!compResp.ok) return compResp;
+  const company = await compResp.json();
+  const facts = factsResp.ok ? await factsResp.json() : { metrics: {} };
+  return jsonResp({
+    ticker: company.ticker,
+    cik: company.cik,
+    name: company.name,
+    sic: company.sic,
+    sic_description: company.sic_description,
+    fiscal_year_end: company.fiscal_year_end,
+    generated_at_utc: new Date().toISOString(),
+    recent_filings: company.filings,
+    gaap_5yr_metrics: facts.metrics || {},
+    source: "data.sec.gov",
+    disclaimer: "Public-domain SEC EDGAR data formatted as-is. Informational only; not financial or legal advice.",
+  });
+}
+
+// 34. Deterministic EVM Standard ABI Calldata Encoder (ERC-20 / ERC-4626 / WETH)
+const ABI_PRESETS = {
+  "transfer(address,uint256)": { selector: "0xa9059cbb", types: ["address", "uint256"] },
+  "approve(address,uint256)": { selector: "0x095ea7b3", types: ["address", "uint256"] },
+  "transferFrom(address,address,uint256)": { selector: "0x23b872dd", types: ["address", "address", "uint256"] },
+  "balanceOf(address)": { selector: "0x70a08231", types: ["address"] },
+  "allowance(address,address)": { selector: "0xdd62ed3e", types: ["address", "address"] },
+  "deposit(uint256,address)": { selector: "0x6e553f65", types: ["uint256", "address"] },
+  "withdraw(uint256)": { selector: "0x2e1a7d4d", types: ["uint256"] },
+  "mint(address,uint256)": { selector: "0x40c10f19", types: ["address", "uint256"] },
+  "burn(uint256)": { selector: "0x42966c68", types: ["uint256"] },
+  "nonces(address)": { selector: "0x7ecebe00", types: ["address"] },
+};
+
+function encodeAbiWord(type, val) {
+  const s = String(val ?? "").trim();
+  if (type === "address") {
+    if (!/^0x[0-9a-fA-F]{40}$/.test(s)) throw new Error(`invalid_address:${s}`);
+    return s.slice(2).toLowerCase().padStart(64, "0");
+  }
+  if (type === "uint256") {
+    const n = BigInt(s);
+    if (n < 0n || n >= (1n << 256n)) throw new Error(`uint256_out_of_range:${s}`);
+    return n.toString(16).padStart(64, "0");
+  }
+  if (type === "bool") {
+    return (s === "true" || s === "1" ? "1" : "0").padStart(64, "0");
+  }
+  if (type === "bytes32") {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(s)) throw new Error(`invalid_bytes32:${s}`);
+    return s.slice(2).toLowerCase();
+  }
+  throw new Error(`unsupported_type:${type}`);
+}
+
+export async function handleEvmEncode(params) {
+  const fn = (params.get("fn") || params.get("signature") || "").trim();
+  const customSel = (params.get("selector") || "").trim().toLowerCase();
+  const typesRaw = (params.get("types") || "").trim();
+  const argsRaw = (params.get("args") || "").trim();
+
+  let selector;
+  let types;
+  if (ABI_PRESETS[fn]) {
+    selector = ABI_PRESETS[fn].selector;
+    types = ABI_PRESETS[fn].types;
+  } else if (/^0x[0-9a-f]{8}$/.test(customSel) && typesRaw) {
+    selector = customSel;
+    types = typesRaw.split(",").map((x) => x.trim()).filter(Boolean);
+  } else {
+    return jsonResp({ error: "unsupported_fn", presets: Object.keys(ABI_PRESETS), custom_hint: "Pass selector=0x........&types=address,uint256&args=..." }, 400);
+  }
+
+  let args;
+  try {
+    args = argsRaw.startsWith("[") ? JSON.parse(argsRaw) : argsRaw ? argsRaw.split(",").map((x) => x.trim()) : [];
+  } catch {
+    return jsonResp({ error: "invalid_args_json" }, 400);
+  }
+  if (args.length !== types.length) {
+    return jsonResp({ error: "arg_count_mismatch", expected: types.length, got: args.length, types }, 400);
+  }
+  try {
+    const words = types.map((t, i) => encodeAbiWord(t, args[i]));
+    const calldata = selector + words.join("");
+    return jsonResp({
+      fn: fn || null,
+      selector,
+      types,
+      args,
+      calldata,
+      byte_length: (calldata.length - 2) / 2,
+    });
+  } catch (err) {
+    return jsonResp({ error: String(err?.message || err) }, 400);
+  }
+}
