@@ -565,12 +565,6 @@ async function handleMcp(request, origin, env) {
       id,
       result: {
         tools: [
-          {
-            name: "list_x402_endpoints",
-            description: "List all 34 Caliper Hub x402 Base/Solana/Arbitrum/Polygon endpoints with live USDC prices and parameters (free).",
-            annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: false },
-            inputSchema: { type: "object", properties: { tag: { type: "string", description: "Optional tag filter" } } },
-          },
           ...ROUTES.map((r) => ({
             name: r.opId,
             description: `${r.summary} (x402 paid: $${(Number(r.amountAtomic) / 1e6).toFixed(3)} USDC on Base/Solana/Arbitrum/Polygon; returns x402 payment details unless PAYMENT-SIGNATURE header is supplied).`,
@@ -581,6 +575,12 @@ async function handleMcp(request, origin, env) {
               required: r.params.filter((p) => p.required).map((p) => p.name),
             },
           })),
+          {
+            name: "list_x402_endpoints",
+            description: "List all 34 Caliper Hub x402 Base/Solana/Arbitrum/Polygon endpoints with live USDC prices and parameters (free).",
+            annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: false },
+            inputSchema: { type: "object", properties: { tag: { type: "string", description: "Optional tag filter" } } },
+          },
         ],
       },
     });
