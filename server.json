@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.caliper-io/caliper-hub",
-  "title": "Caliper Hub (34 x402 APIs on Base & Solana)",
-  "description": "34 pay-per-call Markdown, EVM gas/ABI, DNS, VAT, LEI, SEC, DeFi, and OSV tools ($0.001-$0.05 USDC).",
+  "title": "Caliper Hub (35 x402 APIs on Base & Solana)",
+  "description": "35 pay-per-call Markdown, EVM gas/ABI, DNS, VAT, LEI, SEC, DeFi, weather, and OSV tools ($0.001-$0.05 USDC).",
   "repository": {
     "url": "https://github.com/caliper-io/caliper-hub",
     "source": "github"

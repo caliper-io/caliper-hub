@@ -1,5 +1,5 @@
 /**
- * Deterministic, SSRF-safe handlers for caliper-hub's 25 pay-per-call endpoints.
+ * Deterministic, SSRF-safe handlers for caliper-hub's 35 pay-per-call endpoints.
  * All upstreams are public-domain or open unauthenticated APIs ($0 upstream cost).
  */
 

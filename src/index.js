@@ -1,5 +1,5 @@
 /**
- * caliper-hub: 25 pay-per-call Base Mainnet x402 APIs + Hosted Streamable HTTP MCP endpoint.
+ * caliper-hub: Pay-per-call x402 v2 APIs + Hosted Streamable HTTP MCP endpoint.
  */
 
 import { enforceX402, buildActiveAccepts } from "./x402.js";
@@ -412,6 +412,14 @@ const ROUTES = [
 
 const ROUTE_MAP = new Map(ROUTES.map((r) => [r.path, r]));
 
+const VERSION = "0.3.0";
+const formatUsdc = (atomic) => (Number(atomic) / 1e6).toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+const MIN_ATOMIC = Math.min(...ROUTES.map((r) => Number(r.amountAtomic)));
+const MAX_ATOMIC = Math.max(...ROUTES.map((r) => Number(r.amountAtomic)));
+const PRICE_MIN_USDC = formatUsdc(MIN_ATOMIC);
+const PRICE_MAX_USDC = formatUsdc(MAX_ATOMIC);
+const PRICE_RANGE_LABEL = `$${PRICE_MIN_USDC}-$${PRICE_MAX_USDC}`;
+
 function buildOpenApi(origin, env) {
   const paths = {
     "/health": {
@@ -472,9 +480,9 @@ function buildOpenApi(origin, env) {
     openapi: "3.1.0",
     info: {
       title: "Caliper Hub x402 API",
-      version: "0.2.0",
+      version: VERSION,
       description:
-        "31 pay-per-call data, web-to-Markdown, HTML tables, block-cited EVM gas, DexScreener, x402 preflight/receipt, DNS, compliance, SEC EDGAR, DeFiLlama, and OSV APIs for AI agents over x402 v2 (Base Mainnet USDC, $0.001-$0.003/call, no API keys). Failed calls are never settled.",
+        `${ROUTES.length} pay-per-call data, web-to-Markdown, HTML tables, block-cited EVM gas/ABI, DexScreener, x402 preflight/receipt, DNS, compliance, SEC EDGAR, DeFiLlama, OSV, weather, and composite audit APIs for AI agents over x402 v2 (Base Mainnet USDC, ${PRICE_RANGE_LABEL}/call, no API keys). Failed calls are never settled.`,
       "x-guidance":
         "Send GET to any /v1/* route with query parameters. Without payment headers, every paid route returns HTTP 402 with x402 v2 payment requirements in both the PAYMENT-REQUIRED header and JSON body. Sign EIP-3009 USDC authorization on Base (eip155:8453) and retry with PAYMENT-SIGNATURE.",
       contact: { name: "caliper-io", email: "caliper.io@proton.me" },
@@ -489,9 +497,11 @@ function buildManifest(origin, env) {
     version: 1,
     x402Version: 2,
     name: "Caliper Hub",
-    description: "25 pay-per-call x402 v2 APIs on Base Mainnet USDC ($0.001-$0.003/call). No API keys; failed lookups are not settled.",
+    description: `${ROUTES.length} pay-per-call x402 v2 APIs on Base Mainnet USDC (${PRICE_RANGE_LABEL}/call). No API keys; failed lookups are not settled.`,
     network: env.X402_NETWORK || "eip155:8453",
     payTo: env.X402_PAY_TO,
+    endpoint_count: ROUTES.length,
+    price_range_usdc: { min: PRICE_MIN_USDC, max: PRICE_MAX_USDC },
     docs: {
       openapi: `${origin}/openapi.json`,
       llms: `${origin}/llms.txt`,
@@ -501,7 +511,7 @@ function buildManifest(origin, env) {
     endpoints: ROUTES.map((r) => ({
       method: "GET",
       url: `${origin}${r.path}`,
-      price_usdc: (Number(r.amountAtomic) / 1e6).toFixed(4).replace(/0+$/, ""),
+      price_usdc: formatUsdc(r.amountAtomic),
       tags: r.tags,
       description: r.summary,
     })),
@@ -513,7 +523,7 @@ function buildAgentCard(origin) {
     name: "Caliper Hub",
     description: "Pay-per-call verification, DNS, web-to-Markdown, SEC EDGAR, DeFiLlama, OSV security, and compliance tools over x402 on Base and Solana.",
     url: origin,
-    version: "0.3.0",
+    version: VERSION,
     capabilities: {
       streaming: false,
       pushNotifications: false,
@@ -551,7 +561,7 @@ async function handleMcp(request, origin, env) {
       result: {
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "caliper-hub", version: "0.1.0" },
+        serverInfo: { name: "caliper-hub", version: VERSION },
       },
     });
   }
@@ -577,7 +587,7 @@ async function handleMcp(request, origin, env) {
           })),
           {
             name: "list_x402_endpoints",
-            description: "List all 34 Caliper Hub x402 Base/Solana/Arbitrum/Polygon endpoints with live USDC prices and parameters (free).",
+            description: `List all ${ROUTES.length} Caliper Hub x402 Base/Solana/Arbitrum/Polygon endpoints (${PRICE_RANGE_LABEL} USDC) with live prices and parameters (free).`,
             annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: false },
             inputSchema: { type: "object", properties: { tag: { type: "string", description: "Optional tag filter" } } },
           },
@@ -678,7 +688,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, X-PAYMENT, Content-Type, Accept",
+          "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, X-PAYMENT, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version",
           "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
         },
       });
@@ -689,6 +699,39 @@ export default {
 
     if (pathname === "/mcp" && request.method === "POST") {
       return handleMcp(request, origin, env);
+    }
+    if (pathname === "/mcp" && request.method === "GET") {
+      const accept = (request.headers.get("Accept") || "").toLowerCase();
+      if (accept.includes("text/event-stream") && !accept.includes("application/json") && !accept.includes("*/*")) {
+        return new Response(
+          JSON.stringify({
+            error: "sse_not_supported",
+            message: "Send MCP JSON-RPC 2.0 requests via POST /mcp; server-initiated SSE streams are not offered.",
+          }),
+          {
+            status: 405,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              Allow: "GET, POST, OPTIONS",
+              "Access-Control-Allow-Origin": "*",
+            },
+          }
+        );
+      }
+      return H.jsonResp({
+        name: "caliper-hub",
+        version: VERSION,
+        protocolVersion: "2025-03-26",
+        transport: "streamable-http",
+        endpoint: `${origin}/mcp`,
+        capabilities: { tools: {} },
+        serverInfo: { name: "caliper-hub", version: VERSION },
+        paid_endpoints: ROUTES.length,
+        tools_count: ROUTES.length + 1,
+        price_range_usdc: { min: PRICE_MIN_USDC, max: PRICE_MAX_USDC },
+        usage: "Send MCP JSON-RPC 2.0 requests via POST /mcp (initialize, notifications/initialized, tools/list, tools/call).",
+        docs: `${origin}/openapi.json`,
+      });
     }
     if (pathname === "/icon.svg" && request.method === "GET") {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f172a"/><path d="M16 44V20h32v6H22v18h-6zm14-10h18v10h-6v-4H30v-6z" fill="#38bdf8"/><circle cx="45" cy="41" r="4" fill="#22c55e"/></svg>`;
@@ -735,7 +778,15 @@ export default {
     }
 
     if (pathname === "/health") {
-      return H.jsonResp({ ok: true, service: "caliper-hub", network: env.X402_NETWORK || "eip155:8453", endpoints: ROUTES.length });
+      return H.jsonResp({
+        ok: true,
+        service: "caliper-hub",
+        version: VERSION,
+        network: env.X402_NETWORK || "eip155:8453",
+        endpoints: ROUTES.length,
+        price_range_usdc: { min: PRICE_MIN_USDC, max: PRICE_MAX_USDC },
+        mcp_endpoint: `${origin}/mcp`,
+      });
     }
     if (pathname === "/openapi.json") {
       return H.jsonResp(buildOpenApi(origin, env));
@@ -781,7 +832,7 @@ export default {
       const lines = [
         "# Caliper Hub x402 API",
         "",
-        `${ROUTES.length} pay-per-call x402 v2 APIs across Base, Solana, Arbitrum, and Polygon USDC ($0.001-$0.05/call, no API keys).`,
+        `${ROUTES.length} pay-per-call x402 v2 APIs across Base, Solana, Arbitrum, and Polygon USDC (${PRICE_RANGE_LABEL}/call, no API keys).`,
         `Docs: ${origin}/docs`,
         `OpenAPI: ${origin}/openapi.json`,
         `Remote MCP (Streamable HTTP): ${origin}/mcp`,
