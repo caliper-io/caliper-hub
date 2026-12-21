@@ -613,8 +613,20 @@ async function handleMcp(request, origin, env) {
     }
     const targetUrl = `${origin}${route.path}${qs.toString() ? "?" + qs.toString() : ""}`;
     const proxyHeaders = new Headers();
+    const metaPayment = params?._meta?.["x402/payment"] ?? body?._meta?.["x402/payment"];
     const sig = request.headers.get("PAYMENT-SIGNATURE") || request.headers.get("X-PAYMENT");
-    if (sig) proxyHeaders.set("PAYMENT-SIGNATURE", sig);
+    if (sig) {
+      proxyHeaders.set("PAYMENT-SIGNATURE", sig);
+    } else if (metaPayment !== undefined && metaPayment !== null) {
+      if (typeof metaPayment === "string") {
+        proxyHeaders.set("PAYMENT-SIGNATURE", metaPayment);
+      } else {
+        const bytes = new TextEncoder().encode(JSON.stringify(metaPayment));
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        proxyHeaders.set("PAYMENT-SIGNATURE", btoa(bin));
+      }
+    }
     const subReq = new Request(targetUrl, { method: "GET", headers: proxyHeaders });
     const res = await enforceX402(
       subReq,
@@ -623,12 +635,35 @@ async function handleMcp(request, origin, env) {
       () => route.handler(qs)
     );
     const txt = await res.text();
+    let parsed = null;
+    try {
+      parsed = JSON.parse(txt);
+    } catch {
+      parsed = null;
+    }
+    const resultMeta = {};
+    if (res.status === 402 && parsed && typeof parsed === "object") {
+      resultMeta["x402/error"] = parsed;
+    }
+    const payRespHeader = res.headers.get("PAYMENT-RESPONSE");
+    if (payRespHeader) {
+      try {
+        const bin = atob(payRespHeader.trim());
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        resultMeta["x402/payment-response"] = JSON.parse(new TextDecoder().decode(bytes));
+      } catch {
+        // ignore malformed header
+      }
+    }
     return H.jsonResp({
       jsonrpc: "2.0",
       id,
       result: {
         isError: res.status >= 400,
         content: [{ type: "text", text: txt }],
+        ...(res.status === 402 && parsed && typeof parsed === "object" ? { structuredContent: parsed } : {}),
+        ...(Object.keys(resultMeta).length > 0 ? { _meta: resultMeta } : {}),
       },
     });
   }
