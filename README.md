@@ -1,5 +1,7 @@
 # caliper-hub
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-caliper-io-caliper-hub-8143e1a4/badge.svg)](https://www.tensorblock.co/mcp/servers/github-caliper-io-caliper-hub-8143e1a4)
+
 35 pay-per-call data, verification, web, finance, security, crypto, weather, agent-audit, and x402 endpoints over x402 v2 on Base Mainnet (`eip155:8453`, USDC, no API keys). Failed upstream or invalid-input requests are never settled.
 
 ## Discovery
